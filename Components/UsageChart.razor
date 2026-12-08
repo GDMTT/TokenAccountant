@@ -1,0 +1,65 @@
+@using System.Globalization
+<Panel Title="@Title">
+    <Aside>
+        <form method="get" action="@Action" class="chart-controls">
+            @foreach (var field in FilterFields) { <input type="hidden" name="@field.Key" value="@field.Value" /> }
+            <label class="chart-select">
+                <span class="visually-hidden">Chart metric</span>
+                <select name="metric">
+                    @foreach (var item in Options) { <option value="@item.Key" selected="@(item.Key == Metric)">@item.Label</option> }
+                </select>
+            </label>
+            <button class="button" type="submit">Apply</button>
+        </form>
+    </Aside>
+    <ChildContent>
+        <div class="chart">
+            <div class="axis">@foreach (var value in new[] { 1, .75, .5, .25, 0 }) { <span>@Format((long)Math.Round(max * value))</span> }</div>
+            <div class="plot">
+                <div class="grid-lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="bars">
+                    @for (int i = 0; i < Buckets.Length; i++)
+                    {
+                        var bucket = Buckets[i];
+                        var label = bucket.Label + " · " + string.Join(" · ", bucket.Values.Select((value, index) => Series[index] + " " + Format(value)));
+                        <a class="chart-column" href="@bucket.Url" aria-label="@label" title="@label">
+                            <span class="bar-stack" aria-hidden="true">
+                                @for (int series = 0; series < bucket.Values.Length; series++)
+                                {
+                                    var height = (100d * (bucket.Values[series] ?? 0) / max).ToString("0.###", CultureInfo.InvariantCulture);
+                                    <i class="@("series-" + series)" style="height:@(height)%"></i>
+                                }
+                            </span>
+                            <span class="tick">@(i % Math.Max(1, (int)Math.Ceiling(Buckets.Length / 6d)) == 0 ? bucket.Tick : "")</span>
+                        </a>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="legend">
+            @for (int i = 0; i < Series.Length; i++) { <span><i class="@("series-" + i)"></i>@Series[i]</span> }
+            @if (largest == 0) { <span class="muted">No recorded values above zero</span> }
+        </div>
+    </ChildContent>
+</Panel>
+
+@code {
+    public sealed record Bucket(string Label, string Tick, long?[] Values, string Url);
+    public sealed record Option(string Key, string Label, string[] Series);
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Metric { get; set; } = "";
+    [Parameter, EditorRequired] public Option[] Options { get; set; } = [];
+    [Parameter, EditorRequired] public string[] Series { get; set; } = [];
+    [Parameter, EditorRequired] public Bucket[] Buckets { get; set; } = [];
+    [Parameter, EditorRequired] public Func<long?, string> Format { get; set; } = Reports.Compact;
+    [Parameter, EditorRequired] public string Action { get; set; } = "/";
+    [Parameter] public IReadOnlyDictionary<string, string> FilterFields { get; set; } = new Dictionary<string, string>();
+    private long largest;
+    private double max = 4;
+    protected override void OnParametersSet()
+    {
+        largest = Buckets.Select(bucket => bucket.Values.Sum(value => value ?? 0)).DefaultIfEmpty(0).Max();
+        var magnitude = largest > 0 ? Math.Pow(10, Math.Floor(Math.Log10(largest))) : 1;
+        max = largest == 0 ? 4 : Math.Ceiling(largest / magnitude) * magnitude;
+    }
+}

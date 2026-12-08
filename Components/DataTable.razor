@@ -1,0 +1,26 @@
+@if (rows.Length == 0)
+{
+    <p class="empty">@EmptyText</p>
+}
+else
+{
+    <div class="table-wrap">
+        <table>
+            <thead><tr>@foreach (var heading in Headers) { <th scope="col">@heading</th> }</tr></thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr>@foreach (var cell in row) { <td>@cell</td> }</tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string[] Headers { get; set; } = [];
+    [Parameter, EditorRequired] public IEnumerable<RenderFragment[]> Rows { get; set; } = [];
+    [Parameter] public string EmptyText { get; set; } = "No records for these filters.";
+    private RenderFragment[][] rows = [];
+    protected override void OnParametersSet() => rows = Rows.ToArray();
+}

@@ -1,0 +1,13 @@
+<section class="panel">
+    <div class="panel-head">
+        <h2>@Title</h2>
+        @Aside
+    </div>
+    @ChildContent
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? Aside { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

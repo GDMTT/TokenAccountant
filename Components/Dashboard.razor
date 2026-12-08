@@ -1,0 +1,239 @@
+@page "/"
+@page "/{Section:alpha}"
+
+<aside class="sidebar" inert="@(detail != null)">
+    <a class="brand" href="@ViewUrl("overview")"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span>Token<br /><b>Accountant</b></span></a>
+    <nav aria-label="Reports">
+        <div class="nav-label">Analytics</div>
+        @foreach (var item in Pages.Where(item => item.Key != "sources"))
+        {
+            <a href="@ViewUrl(item.Key)" aria-current="@(Current == item.Key ? "page" : null)"><span aria-hidden="true">@item.Value.Icon</span>@item.Value.Title</a>
+        }
+        <div class="nav-label second">Setup</div>
+        <a href="@ViewUrl("sources")" aria-current="@(Current == "sources" ? "page" : null)"><span aria-hidden="true">↯</span>Data sources</a>
+    </nav>
+    <div class="sidebar-footer"><span class="status-dot"></span><div><strong>Local workspace</strong><small>@ScanLabel</small></div></div>
+</aside>
+<main inert="@(detail != null)">
+    <header class="topbar">
+        <div class="breadcrumb">Workspace <span>/</span> <strong>@Pages[Current].Title</strong></div>
+        <form method="post" action="/forms/refresh">
+            <AntiforgeryToken />
+            <input type="hidden" name="return" value="@ViewUrl(Current)" />
+            <button class="button subtle" type="submit"><span aria-hidden="true">↻</span> Refresh</button>
+        </form>
+    </header>
+    <div class="workspace">
+        @if (detail == null && (Notice != null || Error != null || status.Error.Length > 0))
+        {
+            <div id="notification" class="@(Error != null || status.Error.Length > 0 ? "error" : null)" role="status">@(Error ?? Notice ?? status.Error)</div>
+        }
+        <div id="heading"><h1>@Pages[Current].Title</h1><p>@Pages[Current].Description</p></div>
+        @if (Current != "sources")
+        {
+            <form class="filters" method="get" action="@PathFor(Current)">
+                <label>Period<select name="period">
+                    <option value="7" selected="@(Days == "7")">Last 7 days</option>
+                    <option value="30" selected="@(Days == "30")">Last 30 days</option>
+                    <option value="90" selected="@(Days == "90")">Last 90 days</option>
+                    <option value="all" selected="@(Days == "all")">All time</option>
+                    <option value="custom" selected="@(Days == "custom")">Custom range</option>
+                </select></label>
+                <label>From<input name="from" type="date" value="@From" /></label>
+                <label>Through<input name="to" type="date" value="@To" /></label>
+                <label>Provider<select name="provider">
+                    <option value="">All providers</option>
+                    @foreach (var provider in Reports.Names)
+                    {
+                        <option value="@provider.Key" selected="@(Provider == provider.Key)">@provider.Value</option>
+                    }
+                </select></label>
+                <label>Project<select name="project">
+                    <option value="">All projects</option>
+                    @foreach (var project in ProjectNames)
+                    {
+                        <option value="@project" title="@project" selected="@(project == ProjectFilter)">@Reports.ProjectLabel(project)</option>
+                    }
+                </select></label>
+                <input type="hidden" name="metric" value="@SelectedMetric.Key" />
+                <button type="submit" class="button">Apply filters</button>
+            </form>
+        }
+        <section id="view" class="@(Current == "sources" ? "source-view" : null)">
+            @if (Current != "sources" && range.Start >= range.End)
+            {
+                <p class="empty">Choose a start date before or on the end date.</p>
+            }
+            else
+            {
+                @switch (Current)
+                {
+                    case "overview":
+                        <StatCards Items="@OverviewStats()" />
+                        <div class="chart-layout">
+                            @Chart()
+                            <Panel Title="Usage by provider">
+                                <div class="provider-list">
+                                    @foreach (var provider in Reports.Names)
+                                    {
+                                        var sessions = visible.Where(scope => scope.Session.Provider == provider.Key).ToArray();
+                                        var total = Usage.Sum(sessions.SelectMany(scope => scope.Calls)).Total;
+                                        var share = totals.Total is > 0 ? Percent(100d * (total ?? 0) / totals.Total.Value) : "0%";
+                                        <a class="provider-card" href="@DetailUrl("provider", provider.Key)">
+                                            <span class="provider-row"><span>@ProviderLabel(provider.Key)</span><strong>@Reports.Compact(total)</strong></span>
+                                            <span class="provider-track"><i style="width:@share;background:@Reports.Colors[provider.Key]"></i></span>
+                                            <small>@sessions.Length @(sessions.Length == 1 ? "session" : "sessions")</small>
+                                        </a>
+                                    }
+                                </div>
+                            </Panel>
+                        </div>
+                        <div class="summary">
+                            <span><b>@Reports.Number(humanTurns.Length)</b> Turns</span><span><b>@Reports.Duration(MeanTurn)</b> Avg. turn</span>
+                            <span><b>@Reports.Compact(totals.Reasoning)</b> Thinking tokens</span><span><b>@Reports.Duration(totals.Thinking)</b> Thinking time</span>
+                        </div>
+                        <Panel Title="Recent sessions">
+                            <Aside><a class="text-button" href="@ViewUrl("sessions")">All sessions →</a></Aside>
+                            <ChildContent>@SessionTable(visible.OrderByDescending(s => s.Session.Start).Take(6))</ChildContent>
+                        </Panel>
+                        break;
+                    case "sessions":
+                        @Chart()
+                        <Panel Title="Session history">
+                            <Aside><span class="muted">@Reports.Number(visible.Length) sessions</span></Aside>
+                            <ChildContent>
+                                @SessionTable(visible.OrderByDescending(s => s.Session.Start).Take(Limit))
+                                @if (visible.Length > Limit) { <div class="load-more"><a class="button" href="@ViewUrl(Current, rowLimit: Limit + 30)">Show more sessions</a></div> }
+                            </ChildContent>
+                        </Panel>
+                        break;
+                    case "projects":
+                        <StatCards Items="@ProjectStats()" />
+                        @Chart()
+                        <Panel Title="Repository breakdown">
+                            <Aside><a class="text-button" href="@ViewUrl("sources")">Connect a repository →</a></Aside>
+                            <ChildContent>@RepositoryTable()</ChildContent>
+                        </Panel>
+                        <Panel Title="Closed pull requests">@PullTable(engineering.Pulls)</Panel>
+                        <Panel Title="Closed issues">@IssueTable(engineering.Issues)</Panel>
+                        <Panel Title="Test runs">@TestTable(engineering.Runs)</Panel>
+                        break;
+                    case "skills":
+                        @Chart()
+                        @foreach (var kind in new[] { "skill", "tool", "agent" })
+                        {
+                            <Panel Title="@ActivityTitle(kind)">
+                                <Aside>@if (kind == "skill") { <span class="muted">≈ Turn-based attribution</span> }</Aside>
+                                <ChildContent>@ActivityTotals(kind)</ChildContent>
+                            </Panel>
+                        }
+                        break;
+                    case "models":
+                        <StatCards Items="@UsageStats(visible.SelectMany(s => s.Calls))" />
+                        @Chart()
+                        <Panel Title="Model and effort breakdown">@ModelTable()</Panel>
+                        break;
+                    case "sources":
+                        @Sources()
+                        break;
+                }
+            }
+        </section>
+    </div>
+</main>
+@if (detail != null)
+{
+    <div class="detail-overlay" id="report-details">
+        <a class="detail-backdrop" aria-hidden="true" tabindex="-1" href="@ViewUrl(Current)"></a>
+        <section class="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+            <div class="dialog-top"><h2 id="detail-title">@detail.Title</h2><a class="button subtle" href="@ViewUrl(Current)" aria-label="Close details" autofocus>✕</a></div>
+            <div id="detail-body">
+                @if (Notice != null || Error != null)
+                {
+                    <div id="notification" class="@(Error == null ? null : "error")" role="status">@(Error ?? Notice)</div>
+                }
+                @detail.Content
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    private RenderFragment Chart() => @<UsageChart Title="@(Current == "overview" ? "Usage over time" : SelectedMetric.Label + " over time")"
+        Metric="@SelectedMetric.Key" Options="@MetricChoices" Series="@SelectedMetric.Series" Buckets="@buckets" Format="@ChartFormat"
+        Action="@PathFor(Current)" FilterFields="@FilterFields(false)" />;
+
+    private static RenderFragment ProviderLabel(string provider) => @<span class="provider-label">
+        <i class="dot" style="--dot:@Reports.Colors.GetValueOrDefault(provider, "#a0a9bb")"></i>@Reports.Names.GetValueOrDefault(provider, provider)
+    </span>;
+
+    private RenderFragment Sources() => @<text>
+        <Panel Title="Provider coverage">@SourceTable()</Panel>
+        <Panel Title="GitHub repositories">
+            <p class="panel-note">Sync closed pull requests and issues with your existing GitHub CLI login.</p>
+            <form class="inline-form" method="post" action="/forms/sync">
+                <AntiforgeryToken /><input type="hidden" name="return" value="@ViewUrl("sources")" />
+                <label>GitHub repository<input name="project" placeholder="owner/repo" required /></label><button class="button primary" type="submit">Sync GitHub</button>
+            </form>
+            @SyncedTable()
+        </Panel>
+        <Panel Title="Import telemetry">
+            <p class="panel-note">Import ChatGPT conversation exports, OpenTelemetry trace JSON, or Token Accountant telemetry JSON with reported token counts and thinking time.</p>
+            <form class="inline-form" method="post" action="/forms/import" enctype="multipart/form-data">
+                <AntiforgeryToken /><input type="hidden" name="return" value="@ViewUrl("sources")" />
+                <label>ChatGPT or telemetry JSON<input name="file" type="file" accept=".json,application/json" required multiple /></label>
+                <button class="button primary" type="submit">Import JSON</button>
+            </form>
+        </Panel>
+        <Panel Title="Import test results">
+            <p class="panel-note">Link a JUnit run to a PR or issue. Enter the number of new test cases if measured separately.</p>
+            <form class="inline-form" method="post" action="/forms/junit" enctype="multipart/form-data">
+                <AntiforgeryToken /><input type="hidden" name="return" value="@ViewUrl("sources")" />
+                <label>JUnit XML<input name="file" type="file" accept=".xml" required /></label><label>Repository<input name="project" placeholder="owner/repo" required /></label>
+                <label>PR<input name="pr" type="number" min="1" /></label><label>Issue<input name="issue" type="number" min="1" /></label>
+                <label>Tests created<input name="created" type="number" min="0" /></label><label>Run time<input name="at" type="datetime-local" /></label>
+                <button class="button primary" type="submit">Import results</button>
+            </form>
+        </Panel>
+    </text>;
+
+    private RenderFragment LinkForms(Session session) => @<text>
+        <form class="inline-form" method="post" action="/forms/link">
+            <AntiforgeryToken /><input type="hidden" name="return" value="@ViewUrl(Current, preserveDetail: true)" />
+            <input type="hidden" name="session" value="@session.Key" />
+            <label>Repository<input name="project" placeholder="owner/repo" value="@Values.Repository(session.Project)" required /></label>
+            <label>Pull request<input name="pr" type="number" min="1" placeholder="123" required /></label>
+            <button class="button" type="submit">Link session</button>
+        </form>
+        @if (db.Links.Where(link => link.Session == session.Key).ToArray() is { Length: > 0 } linked)
+        {
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th scope="col">Repository</th><th scope="col">Pull request</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                        @foreach (var link in linked)
+                        {
+                            <tr><td>@link.Project</td><td>#@link.Pr</td><td>
+                                <form method="post" action="/forms/link">
+                                    <AntiforgeryToken /><input type="hidden" name="return" value="@ViewUrl(Current, preserveDetail: true)" />
+                                    <input type="hidden" name="session" value="@session.Key" /><input type="hidden" name="project" value="@link.Project" />
+                                    <input type="hidden" name="pr" value="@link.Pr" /><input type="hidden" name="remove" value="true" />
+                                    <button class="text-button" type="submit">Remove</button>
+                                </form>
+                            </td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (session.Project.Length > 0 && Values.Repository(session.Project).Length == 0)
+        {
+            <form class="inline-form" method="post" action="/forms/alias">
+                <AntiforgeryToken /><input type="hidden" name="return" value="@ViewUrl(Current, preserveDetail: true)" />
+                <input type="hidden" name="path" value="@session.Project" />
+                <label>Map workspace to repository<input name="project" required placeholder="owner/repo" /></label>
+                <button class="button" type="submit">Save mapping</button>
+            </form>
+        }
+    </text>;
+}

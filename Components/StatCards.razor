@@ -1,0 +1,23 @@
+<div class="stats">
+    @foreach (var stat in Items)
+    {
+        @if (stat.Url == null)
+        {
+            <div class="stat">@Content(stat)</div>
+        }
+        else
+        {
+            <a class="stat clickable" href="@stat.Url">@Content(stat)</a>
+        }
+    }
+</div>
+
+@code {
+    public sealed record Stat(string Label, string Value, string Note, string Symbol, string? Url = null);
+    [Parameter, EditorRequired] public Stat[] Items { get; set; } = [];
+    private static RenderFragment Content(Stat stat) => @<text>
+        <span class="stat-header">@stat.Label<i aria-hidden="true">@stat.Symbol</i></span>
+        <strong>@stat.Value</strong>
+        <span class="stat-secondary">@stat.Note</span>
+    </text>;
+}
