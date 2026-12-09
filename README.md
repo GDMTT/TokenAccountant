@@ -10,6 +10,8 @@ Open [http://127.0.0.1:4719](http://127.0.0.1:4719). The first scan may take a f
 
 The C# application reads the existing `.data/telemetry.sqlite` database in place, including saved imports, repositories, and links. Stop any earlier Token Accountant process listening on port 4719 before starting the C# version.
 
+For architecture, reporting rules, and design decisions, see the [application design](docs/design.md).
+
 ## Data sources
 
 | Source | Coverage |
@@ -85,6 +87,8 @@ Import a version 1 JSON file from **Data sources**. Use ISO timestamps and milli
 ```
 
 Provider IDs are `codex`, `copilot`, `claude`, `antigravity`, and `chatgpt`. Activity kinds are `skill`, `tool`, and `agent`. An activity can carry reported `input`, `output`, `total`, `duration`, and `status`. Agent activity can reference its child session by ID in `child`, and a child session can reference its root by ID in `parent`.
+
+Run `./Build-TokenAccountant.ps1` to build the solution. Add `-Configuration Release` for a Release build.
 
 Run `./Test-TokenAccountant.ps1` to verify provider parsing, token attribution, PR reporting, JUnit imports, and SQLite persistence.
 
